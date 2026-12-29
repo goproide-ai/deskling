@@ -1,0 +1,12 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>연습용 바탕화면</title>
+<style>
+@font-face{font-family:"Pretendard Variable";src:url(fonts/PretendardVariable.ttf);font-weight:45 920}
+:root{--bg:#fff;--line:#e6e6e8;--text:#111113;--mute:#6b6b70}
+@media (prefers-color-scheme:dark){:root{--bg:#161617;--line:#26262a;--text:#f2f2f3;--mute:#8a8a90}}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent;user-select:none}
+body{box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:400 12px/1.4 "Pretendard Variable",Pretendard,"Malgun Gothic",sans-serif}
+h1{margin:0;padding:8px 16px;font-size:13px;font-weight:500;line-height:24px;letter-spacing:.02em;color:var(--mute)}
+.icon{position:absolute;text-align:center}
+.icon canvas{display:block;margin:0 auto}
+</style>
+<h1></h1><script type="module" src="board.js"></script></html>

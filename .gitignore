@@ -1,0 +1,16 @@
+node_modules/
+preview/dist/
+app/dist/
+src-tauri/target/
+src-tauri/gen/
+practice/
+.claude/
+theme/dist/
+character/reference/
+character/review/
+__pycache__/
+*.log
+release/
+NVIDIA Corporation/
+look/
+/sheet2.png

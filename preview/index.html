@@ -1,0 +1,12 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>테크뇽 모션 미리보기</title>
+<style>
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+:root{--accent:#d1fe17;--on:#0c0c0d;--bg:#f7f7f8;--panel:#fff;--line:#e6e6e8;--text:#111113;--mute:#6b6b70}
+*{box-sizing:border-box;margin:0}html,body{height:100%}body{font-family:"Pretendard Variable",Pretendard,-apple-system,system-ui,sans-serif;letter-spacing:-.01em;background:var(--bg);color:var(--text);overflow:hidden;display:flex;flex-direction:column}
+#desk{position:relative;flex:1;min-height:0;overflow:hidden}#stage{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}#stage .technyong{pointer-events:auto;cursor:grab;touch-action:none}
+.icon{position:absolute;width:104px;margin-left:-52px;text-align:center;font-size:13px;font-weight:500;line-height:1.4}.icon svg{display:block;width:56px;height:56px;margin:0 auto 8px;overflow:visible}.icon small{display:block;font-size:13px;font-weight:400;color:var(--mute)}.icon.away{visibility:hidden}
+nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:16px;background:var(--panel);border-top:1px solid var(--line)}
+button{font:500 14px/1.4 inherit;font-family:inherit;letter-spacing:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 16px;min-height:40px;cursor:pointer;transition:background .15s}button:hover{background:var(--bg)}button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}button:focus-visible{outline:2px solid var(--text);outline-offset:2px}button:disabled{color:var(--mute);cursor:default}
+nav i{width:1px;height:24px;background:var(--line);margin:0 8px}
+</style></head><body><div id="desk"><svg id="stage"></svg></div>
+<nav><button data-do="light">가벼운 파일 옮기기</button><button data-do="mid">묵직한 파일 옮기기</button><button data-do="heavy">큰 파일 옮기기</button><i></i><button data-do="walk">산책</button><button data-do="look">두리번거리기</button><button data-do="doze">졸기</button><i></i><button data-do="slow" aria-pressed="false">느리게 보기</button></nav><!--SCRIPT--></body></html>

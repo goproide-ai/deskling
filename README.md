@@ -2,6 +2,8 @@
 
 # 정리하뇽 (Deskling)
 
+한국어 | [English](README.en.md)
+
 바탕화면을 돌아다니며 파일을 안아 폴더에 넣는 Windows 앱입니다.
 
 **시험판입니다.** `알아서 정리하기`를 켜 두면 맞는 폴더가 분명한 파일을 하나씩 알아서 옮깁니다. 옮긴 파일은 기록에서 되돌릴 수 있습니다.
@@ -123,10 +125,6 @@ Node.js, Rust, Visual Studio C++ 빌드 도구가 필요합니다.
 npm install
 npx tauri build
 ```
-
-## English
-
-Deskling is a small Windows character that walks around your desktop and tidies files into folders. Once you agree, it moves files with a clear destination on its own, and you can undo every move. It can also restyle your desktop with gray horned folders and Pretendard labels, and find identical files to send to the Recycle Bin. You can also describe how to tidy in plain words with your ChatGPT plan or a Claude or Gemini API key; file names are sent only after you agree. This is an early test release. Download the installer from [Releases](../../releases/latest).
 
 ## 저작권
 

@@ -278,13 +278,13 @@ fn gather_new(app: &AppHandle, state: &State<'_, Tidy>) -> Res<&'static str> {
 }
 /// 사용자가 그림에서 누른 자리. 다음에도, 알아서 모을 때도 쓴다
 fn places_file(app: &AppHandle) -> Res<PathBuf> { Ok(history(app)?.path().with_file_name("places.json")) }
-fn places_at(app: &AppHandle) -> Places { places_file(app).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() }
+fn places_at(app: &AppHandle) -> Places { places_file(app).ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str::<HashMap<String, Vec<f64>>>(&s).ok()).unwrap_or_default().into_iter().filter(|(_, v)| v.len() > 1).map(|(k, v)| (k, (v[0], v[1], v.get(2).map_or(0, |s| *s as u8 % spots::SHAPES)))).collect() }
 /// 모을 자리를 정한다. what은 종류 이름이거나 "*"다. at이 없으면 정한 자리를 모두 지운다
 #[tauri::command]
-pub async fn tidy_place(app: AppHandle, state: State<'_, Tidy>, what: String, at: Option<(f64, f64)>) -> Res<()> {
+pub async fn tidy_place(app: AppHandle, state: State<'_, Tidy>, what: String, at: Option<(f64, f64)>, shape: Option<u8>) -> Res<()> {
     if what != spots::ALL && !SORTS.contains(&what.as_str()) { return Err("없는 종류".into()); }
     let _one = lock(&state)?; let (p, mut all) = (places_file(&app)?, places_at(&app)); if what == spots::ALL { all.clear(); }
-    if let Some((x, y)) = at { if !x.is_finite() || !y.is_finite() { return Err("자리를 찾지 못함".into()); } all.insert(what, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))); }
+    if let Some((x, y)) = at { if !x.is_finite() || !y.is_finite() { return Err("자리를 찾지 못함".into()); } all.insert(what, (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), shape.unwrap_or(0) % spots::SHAPES)); }
     let e = |e: std::io::Error| format!("기록하지 못함 {e}"); if let Some(d) = p.parent() { std::fs::create_dir_all(d).map_err(e)?; }
     let tmp = p.with_extension("tmp"); std::fs::write(&tmp, serde_json::to_string(&all).map_err(|e| e.to_string())?).map_err(e)?; std::fs::rename(&tmp, &p).map_err(e)
 }

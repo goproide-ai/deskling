@@ -88,29 +88,39 @@ function sketch(a) {
   if (a.auto) say.push([tr('아이콘 자동 정렬', 'Auto arrange'), tr('끕니다. 되돌리면 다시 켭니다', 'Turned off. Undo turns it back on')]);
   return el('section', {}, el('label', { className: 'head' }, on, el('span', { className: 'name', textContent: tr('아이콘 자리', 'Icon layout') }), el('span', { className: 'small', textContent: tr('채운 칸이 폴더', 'Filled cells are folders') })), s, ...say.map(([n, t]) => el('div', { className: 'row' }, el('span', { className: 'name', textContent: n }), el('span', { className: 'small', textContent: t }))));
 }
-// ── 종류별로 모으기 ── 그림을 누르면 그 자리로 바뀐다. 고른 종류만 따로 옮길 수도 있다
+// ── 종류별로 모으기 ── 그림을 누르면 그 자리로 바뀌고, 같은 자리를 다시 누르면 배열이 바뀐다. 고른 종류만 따로 옮길 수도 있다
 let sortOf = '*', placing = false;
-async function place(at, focus) {
-  if (placing) return; placing = true; const y = main.scrollTop;
-  try { await invoke('tidy_place', { what: at ? sortOf : '*', at }); await loadPlan(); main.scrollTop = y; if (focus) $('.map')?.focus({ preventScroll: true }); } catch (e) { foot.firstChild.textContent = word(e); } finally { placing = false; }
+const SHAPES = () => [tr('네모로', 'Block'), tr('종류마다 가로줄', 'A row per type'), tr('종류마다 세로줄', 'A column per type'), tr('가로 한 줄', 'One row'), tr('세로 한 줄', 'One column')];
+/** turn이 있으면 모양이 정말 달라질 때까지 다음 배열로 넘긴다 */
+async function place(at, shape = 0, { focus, turn } = {}) {
+  if (placing) return; placing = true; const y = main.scrollTop, look = () => JSON.stringify(plan.arrange?.cells), was = look(), n = SHAPES().length;
+  try { for (let i = 0; i < (turn ? n - 1 : 1); i++) { await invoke('tidy_place', { what: at ? sortOf : '*', at, shape: turn ? (shape + 1 + i) % n : shape }); await loadPlan(); if (look() !== was) break; } main.scrollTop = y; if (focus) $('.map')?.focus({ preventScroll: true }); } catch (e) { foot.firstChild.textContent = word(e); } finally { placing = false; }
 }
 function map(a) {
   const [w, h] = a.screen, n = new Map(); for (const [, k, off] of plan.files) if (!off) n.set(k, (n.get(k) ?? 0) + 1); if (!n.has(sortOf)) sortOf = '*';
-  const s = make('svg', { viewBox: `0 0 ${w} ${h}`, class: 'sketch map', tabindex: 0, role: 'application', 'aria-label': tr('모을 자리. 누르거나 방향키로 옮깁니다', 'Where files go. Click or use the arrow keys') });
+  const s = make('svg', { viewBox: `0 0 ${w} ${h}`, class: 'sketch map', tabindex: 0, role: 'application', 'aria-label': tr('모을 자리. 누르거나 방향키로 옮기고 Enter로 배열을 바꿉니다', 'Where files go. Click or use the arrow keys, Enter changes the layout') });
   const put = () => { s.replaceChildren(...a.cells.map(([x, y, k]) => make('rect', { x, y, width: a.icon, height: a.icon, rx: a.icon / 8, class: !n.has(k) ? 'line' : sortOf === '*' || sortOf === k ? 'new' : 'full' })), ghost); };
   const ghost = make('rect', { width: a.icon, height: a.icon, rx: a.icon / 8, class: 'ghost', visibility: 'hidden' });
   const at = (e) => { const r = s.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
   s.onpointermove = (e) => { const [x, y] = at(e); ghost.setAttribute('x', x * w - a.icon / 2); ghost.setAttribute('y', y * h - a.icon / 2); ghost.setAttribute('visibility', 'visible'); }; s.onpointerleave = () => ghost.setAttribute('visibility', 'hidden');
-  s.onclick = (e) => place(at(e));
+  // 정한 자리가 없으면 지금 모인 곳의 가운데를 쓴다
+  const mine = () => a.cells.filter((c) => (sortOf === '*' ? n.has(c[2]) && !plan.at[c[2]] : c[2] === sortOf)), now = () => { const v = mine(), mid = (i, l) => (Math.min(...v.map((c) => c[i])) + Math.max(...v.map((c) => c[i])) + a.icon) / 2 / l; return plan.at[sortOf] ?? (v.length ? [mid(0, w), mid(1, h), -1] : [0.5, 0.5, -1]); };
+  const turn = (focus) => { const p = now(); place([p[0], p[1]], p[2], { focus, turn: true }); };
+  s.onclick = (e) => {
+    const [x, y] = at(e), p = plan.at[sortOf], on = mine().some(([l, t]) => x * w >= l - a.icon * 0.3 && x * w <= l + a.icon * 1.3 && y * h >= t - a.icon * 0.3 && y * h <= t + a.icon * 1.3);
+    if (on || (p && Math.abs(x - p[0]) * w < a.icon * 0.8 && Math.abs(y - p[1]) * h < a.icon)) turn(); else place([x, y], p?.[2] ?? plan.at['*']?.[2] ?? 0);
+  };
   s.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); turn(true); return; }
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return; e.preventDefault();
-    const c = a.cells.find((c) => (sortOf === '*' ? n.has(c[2]) : c[2] === sortOf)) ?? [0, 0], p = plan.at[sortOf] ?? [(c[0] + a.icon / 2) / w, (c[1] + a.icon / 2) / h], in1 = (v) => Math.min(1, Math.max(0, v));
-    place([in1(p[0] + d[0] * a.icon * 1.6 / w), in1(p[1] + d[1] * a.icon * 2 / h)], true);
+    const p = now(), in1 = (v) => Math.min(1, Math.max(0, v));
+    place([in1(p[0] + d[0] * a.icon * 1.6 / w), in1(p[1] + d[1] * a.icon * 2 / h)], Math.max(0, p[2]), { focus: true });
   };
   const kinds = el('div', { className: 'kinds', role: 'radiogroup', ariaLabel: tr('자리를 정할 파일', 'Files to place') });
-  for (const [k, c] of [['*', gathers()], ...n]) { const r = el('input', { type: 'radio', name: 'sort', checked: k === sortOf }); r.onchange = () => { sortOf = k; put(); }; kinds.append(el('label', {}, r, k === '*' ? tr('모든 파일', 'All files') : word(k), el('span', { textContent: c }))); }
+  for (const [k, c] of [['*', gathers()], ...n]) { const r = el('input', { type: 'radio', name: 'sort', checked: k === sortOf }); r.onchange = () => { sortOf = k; put(); name(); }; kinds.append(el('label', {}, r, k === '*' ? tr('모든 파일', 'All files') : word(k), el('span', { textContent: c }))); }
+  const shape = el('span', { className: 'name' }), name = () => { const p = plan.at[sortOf] ?? plan.at['*']; shape.textContent = SHAPES()[p ? p[2] : 2]; }; name(); const next = el('button', { textContent: tr('배열 바꾸기', 'Change layout') }); next.onclick = () => turn();
   put(); const back = el('button', { className: 'small', textContent: tr('빈 쪽으로 되돌리기', 'Back to the empty side') }); back.onclick = () => place(null);
-  return el('section', {}, el('div', { className: 'head' }, el('span', { className: 'name', textContent: tr('원하는 자리를 누르세요', 'Click where you want them') }), Object.keys(plan.at).length ? back : null), kinds, s,
+  return el('section', {}, el('div', { className: 'head' }, el('span', { className: 'name', textContent: tr('원하는 자리를 누르세요', 'Click where you want them') }), Object.keys(plan.at).length ? back : null), kinds, s, el('div', { className: 'row' }, el('span', { className: 'two' }, shape, el('span', { className: 'small', textContent: tr('같은 자리를 다시 눌러도 바뀝니다', 'Or click the same spot again') })), next),
     a.auto ? el('div', { className: 'row' }, el('span', { className: 'name', textContent: tr('아이콘 자동 정렬', 'Auto arrange') }), el('span', { className: 'small', textContent: tr('끕니다. 되돌리면 다시 켭니다', 'Turned off. Undo turns it back on') })) : null);
 }
 /** 종류마다 파일 목록. 체크를 풀면 그 파일은 지금 자리에 둔다 */

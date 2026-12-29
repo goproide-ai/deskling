@@ -18,8 +18,10 @@ impl Default for Area { fn default() -> Self { Area { x: 0.0, y: 0.0, w: 1.0, h:
 pub struct Pin { pub name: String, pub spot: String }
 
 pub const KINDS: &str = "kinds";
-/// 모을 자리. 종류마다 주 모니터 안의 비율로 적는다. ALL은 따로 정하지 않은 모든 파일이다
-pub type Places = BTreeMap<String, (f64, f64)>;
+/// 모을 자리. 종류마다 주 모니터 안의 비율과 배열 번호를 적는다. ALL은 따로 정하지 않은 모든 파일이다
+pub type Places = BTreeMap<String, (f64, f64, u8)>;
+/// 배열의 수. 네모로, 종류마다 가로줄, 종류마다 세로줄, 가로 한 줄, 세로 한 줄
+pub const SHAPES: u8 = 5;
 pub const ALL: &str = "*";
 pub const WHATS: [&str; 5] = ["folders", "files", "shortcuts", "system", "rest"];
 pub const SPOTS: [&str; 9] = ["top_left", "top", "top_right", "left", "center", "right", "bottom_left", "bottom", "bottom_right"];
@@ -160,6 +162,23 @@ pub fn lay(items: &[Item], w: &Wish, g: &Ground) -> Layout {
     Layout { items: out, counts, pinned }
 }
 
+/// 배열 하나를 칸의 자리로 바꾼다. n은 종류마다의 파일 수다. 화면에 들어가지 않으면 None
+fn shape(n: &[usize], kind: u8, cols: usize, rows: usize) -> Option<(usize, usize, Vec<(usize, usize)>)> {
+    let (all, most) = (n.iter().sum::<usize>(), n.iter().copied().max()?); if all == 0 || cols == 0 || rows == 0 { return None; }
+    // 칸은 세로가 더 길다. 정사각형에서 먼 만큼과 빈칸 수를 더해 적은 것을 고른다
+    let far = |w: usize, h: usize| (w * 4).abs_diff(h * 5); let whole = |w: usize| { let h = all.div_ceil(w); (h <= rows).then_some((w, h)) };
+    // 종류마다 줄을 나눈다. long은 한 줄의 길이, 돌려주는 수는 줄의 수다. 많은 종류만 여러 줄로 접는다
+    let split = |max: usize, lines: usize, wide: bool| { let from = if most <= 6 { most.min(max) } else { 1 }; (from..=most.min(max)).map(|l| (l, n.iter().map(|k| k.div_ceil(l)).sum::<usize>())).filter(|x| x.1 <= lines).min_by_key(|x| if wide { far(x.0, x.1) } else { far(x.1, x.0) }) };
+    let lines = |l: usize| { let (mut v, mut at) = (vec![], 0); for k in n { v.extend((0..*k).map(|i| (i % l, at + i / l))); at += k.div_ceil(l); } v }; let turn = |v: Vec<(usize, usize)>| v.into_iter().map(|p| (p.1, p.0)).collect::<Vec<_>>();
+    Some(match kind {
+        1 => { let (l, m) = split(cols, rows, true)?; (l, m, lines(l)) }
+        2 => { let (l, m) = split(rows, cols, false)?; (m, l, turn(lines(l))) }
+        3 => { let (w, h) = whole(all.min(cols))?; (w, h, (0..all).map(|i| (i % w, i / w)).collect()) }
+        4 => { let h = all.min(rows); let w = all.div_ceil(h); if w > cols { return None; } (w, h, (0..all).map(|i| (i / h, i % h)).collect()) }
+        _ => { let (w, h) = (1..=all.min(cols)).filter_map(whole).min_by_key(|x| far(x.0, x.1) + (x.0 * x.1 - all) * 6)?; (w, h, (0..all).map(|i| (i % w, i / w)).collect()) }
+    })
+}
+
 /// 파일을 종류마다 한 줄씩 모은다. 다른 아이콘은 건드리지 않는다. mine은 소문자 경로와 종류다
 /// 자리를 정하지 않았으면 화면의 빈 쪽 가장자리를 고른다
 pub fn gather(items: &[Item], w: &Wish, g: &Ground, mine: &HashMap<String, &'static str>, at: &Places) -> Layout {
@@ -184,32 +203,42 @@ pub fn gather(items: &[Item], w: &Wish, g: &Ground, mine: &HashMap<String, &'sta
     }
     // 누른 자리에서 가까운 칸
     let cell = |a: (f64, f64)| { let (x, y) = (g.full.0 as f64 + a.0 * g.full.2 as f64, g.full.1 as f64 + a.1 * g.full.3 as f64); let near = |v: f64, n: usize, f: &dyn Fn(usize) -> i32| (0..n).min_by_key(|i| (v - (f(*i) + g.icon / 2) as f64).abs() as i64).unwrap_or(0); (near(x, cols, &|c| grid[0][c].0), near(y, rows, &|r| grid[r][0].1)) };
-    let mut pour = |list: &[usize], line: &[usize], top: usize, width: usize| {
+    let pour = |used: &mut Vec<(i32, i32)>, out: &mut Vec<Item>, counts: &mut Vec<Count>, list: &[usize], line: &[usize], top: usize, width: usize| {
         let tall = rows - top; let split = list.iter().map(|n| todo[*n].len().div_ceil(tall)).sum::<usize>() <= width; let mut i = 0usize; let mut late = vec![];
         for n in list {
             if split { i = i.div_ceil(tall) * tall; }
             for k in &todo[*n] {
-                while i < line.len() * tall && !free(&used, grid[top + i % tall][line[i / tall]]) { i += 1; }
+                while i < line.len() * tall && !free(used, grid[top + i % tall][line[i / tall]]) { i += 1; }
                 if i >= line.len() * tall { late.push((*n, *k)); continue; }
                 let p = grid[top + i % tall][line[i / tall]]; i += 1; used.push(p); (out[*k].x, out[*k].y) = p; counts[*n].placed += 1;
             }
         }
         let first = grid[top][line[0]];
-        for (n, k) in late { let Some(p) = grid.iter().flatten().copied().filter(|p| free(&used, *p)).min_by_key(|p| ((p.0 - first.0) as i64).pow(2) + ((p.1 - first.1) as i64).pow(2)) else { continue }; used.push(p); (out[k].x, out[k].y) = p; counts[n].placed += 1; }
+        for (n, k) in late { let Some(p) = grid.iter().flatten().copied().filter(|p| free(used, *p)).min_by_key(|p| ((p.0 - first.0) as i64).pow(2) + ((p.1 - first.1) as i64).pow(2)) else { continue }; used.push(p); (out[k].x, out[k].y) = p; counts[n].placed += 1; }
+    };
+    // 누른 자리에서 가장 가까운 곳 가운데 배열이 통째로 들어가는 곳에 놓는다. 다른 아이콘에 걸려 모양이 깨지지 않는다
+    let block = |used: &mut Vec<(i32, i32)>, out: &mut Vec<Item>, counts: &mut Vec<Count>, list: &[usize], a: (f64, f64, u8)| {
+        let list: Vec<usize> = list.iter().copied().filter(|n| !todo[*n].is_empty()).collect(); if list.is_empty() { return true; }
+        let open: Vec<Vec<bool>> = grid.iter().map(|r| r.iter().map(|p| free(used, *p)).collect()).collect(); let (c, r) = cell((a.0, a.1));
+        let Some((w, h, slots)) = shape(&list.iter().map(|n| todo[*n].len()).collect::<Vec<_>>(), a.2, cols, rows) else { return false };
+        let spot = (0..=rows - h).flat_map(|y| (0..=cols - w).map(move |x| (x, y))).filter(|(x, y)| slots.iter().all(|s| open[y + s.1][x + s.0])).min_by_key(|(x, y)| { let d = |v: usize, l: usize, to: usize, g: i32| ((2 * v + l - 1) as i64 - 2 * to as i64) * g as i64; d(*x, w, c, g.gap.0).pow(2) + d(*y, h, r, g.gap.1).pow(2) });
+        let Some((x, y)) = spot else { return false };
+        for ((n, k), s) in list.iter().flat_map(|n| todo[*n].iter().map(move |k| (*n, *k))).zip(&slots) { let p = grid[y + s.1][x + s.0]; used.push(p); (out[k].x, out[k].y) = p; counts[n].placed += 1; }
+        true
     };
     // 화면 아래쪽을 눌러도 석 줄은 쓸 수 있게 올린다. 가까운 화면 끝의 반대쪽으로 늘어놓는다
     let from = |a: (f64, f64), most: usize| { let (c, r) = cell(a); let line: Vec<usize> = if c * 2 <= cols { (c..cols).collect() } else { (0..=c).rev().collect() }; (line, r.min(rows - most.clamp(1, 3).min(rows))) };
     let (own, rest): (Vec<usize>, Vec<usize>) = (0..sets.len()).partition(|n| at.contains_key(sets[*n].0));
-    for n in own { let (line, top) = from(at[sets[n].0], sets[n].1.len()); let w = line.len(); pour(&[n], &line, top, w); }
+    for n in own { let a = at[sets[n].0]; if block(&mut used, &mut out, &mut counts, &[n], a) { continue; } let (line, top) = from((a.0, a.1), sets[n].1.len()); let w = line.len(); pour(&mut used, &mut out, &mut counts, &[n], &line, top, w); }
     let rest: Vec<usize> = rest.into_iter().filter(|n| sets[*n].1.iter().any(|k| go(*k))).collect(); if rest.is_empty() { return Layout { items: out, counts, pinned: 0 }; }
-    if let Some(a) = at.get(ALL) { let (line, top) = from(*a, rest.iter().map(|n| sets[*n].1.len()).max().unwrap_or(1)); let w = line.len(); pour(&rest, &line, top, w); return Layout { items: out, counts, pinned: 0 }; }
+    if let Some(a) = at.get(ALL) { if block(&mut used, &mut out, &mut counts, &rest, *a) { return Layout { items: out, counts, pinned: 0 }; } let (line, top) = from((a.0, a.1), rest.iter().map(|n| sets[*n].1.len()).max().unwrap_or(1)); let w = line.len(); pour(&mut used, &mut out, &mut counts, &rest, &line, top, w); return Layout { items: out, counts, pinned: 0 }; }
     // 통째로 빈 세로줄이 이어진 곳을 찾는다. 화면 끝에 닿은 곳, 넓은 곳, 오른쪽 순서로 고른다
     let clear = |n: usize| grid.iter().all(|r| free(&others, r[n])); let half = |r: std::ops::Range<usize>| r.flat_map(|n| grid.iter().map(move |r| r[n])).filter(|p| free(&others, *p)).count();
     let spans = |need: usize| { let (mut runs, mut a) = (vec![], 0); while a < cols { let mut b = a; while b < cols && clear(b) { b += 1; } if b - a >= need { runs.push((a == 0 || b == cols, b - a, b, a)); } a = b.max(a) + 1; } runs.into_iter().max() };
     let best = spans(rest.iter().map(|n| sets[*n].1.len().div_ceil(rows)).sum::<usize>().clamp(1, cols)).or_else(|| spans(rest.iter().map(|n| sets[*n].1.len()).sum::<usize>().div_ceil(rows).clamp(1, cols)));
     let right = best.map_or_else(|| half(cols.div_ceil(2)..cols) >= half(0..cols / 2), |r| r.2 == cols || r.3 != 0 && r.2 + r.3 >= cols); let (a, b) = best.map_or((0, cols), |r| (r.3, r.2));
     let mut line: Vec<usize> = (a..b).collect(); if right { line.reverse(); } line.sort_by_key(|n| stay.iter().any(|p| (p.0 - grid[0][*n].0).abs() < g.gap.0 / 2));
-    let w = line.len(); pour(&rest, &line, 0, w); Layout { items: out, counts, pinned: 0 }
+    let w = line.len(); pour(&mut used, &mut out, &mut counts, &rest, &line, 0, w); Layout { items: out, counts, pinned: 0 }
 }
 
 #[cfg(test)]
@@ -256,12 +285,22 @@ mod tests {
     #[test] fn files_go_where_you_click() {
         let g = ground(true); let d: Vec<_> = ["새1.pdf", "새2.pdf", "새1.xlsx", "새1.png"].iter().enumerate().map(|(k, n)| Item { path: format!("C:\\없음\\{n}"), x: 27 + k as i32 * 150, y: 4 }).chain([Item { path: "C:\\없음\\앱.lnk".into(), x: 1227, y: 756 }]).collect(); let m = kinds(&d, "새");
         let go = |at: &Places| { let l = gather(&d, &Wish::kinds(&[]), &g, &m, at); apart(&l, d.len(), &g); assert!(still(&l, &d, &m)); l };
-        let all = Places::from([(ALL.into(), (0.44, 0.45))]); let l = go(&all); let a = find(&l, "새1.pdf"); assert!((a.x - 1227).abs() <= 150 && (a.y - 756).abs() <= 188, "{a:?}");
+        let all = Places::from([(ALL.into(), (0.44, 0.45, 0))]); let l = go(&all); let a = find(&l, "새1.pdf"); assert!((a.x - 1227).abs() <= 300 && (a.y - 756).abs() <= 376, "{a:?}");
         // 한 종류만 다른 곳에 둔다
-        let mut two = all.clone(); two.insert("엑셀".into(), (0.99, 0.99)); let l = go(&two); let (x, p) = (find(&l, "xlsx"), find(&l, "새1.pdf")); assert!(x.x > 2500 && x.y > 1300 && p.x < 1500, "{x:?} {p:?}");
-        for x in [0.0, 0.3, 0.7, 1.0] { for y in [0.0, 0.5, 1.0] { go(&Places::from([(ALL.into(), (x, y))])); } }
+        let mut two = all.clone(); two.insert("엑셀".into(), (0.99, 0.99, 0)); let l = go(&two); let (x, p) = (find(&l, "xlsx"), find(&l, "새1.pdf")); assert!(x.x > 2500 && x.y > 1300 && p.x < 1500, "{x:?} {p:?}");
+        for x in [0.0, 0.3, 0.7, 1.0] { for y in [0.0, 0.5, 1.0] { for s in 0..SHAPES { go(&Places::from([(ALL.into(), (x, y, s))])); } } }
         // 파일이 많아도 잃거나 겹치지 않는다
-        let many = desk(120); let many: Vec<_> = many.into_iter().filter(|i| i.path.ends_with(".png")).collect(); let m = kinds(&many, ".png"); apart(&gather(&many, &Wish::kinds(&[]), &g, &m, &Places::from([(ALL.into(), (0.5, 0.9))])), 120, &g);
+        let many = desk(120); let many: Vec<_> = many.into_iter().filter(|i| i.path.ends_with(".png")).collect(); let m = kinds(&many, ".png"); apart(&gather(&many, &Wish::kinds(&[]), &g, &m, &Places::from([(ALL.into(), (0.5, 0.9, 0))])), 120, &g);
+    }
+    #[test] fn shapes_stay_whole() {
+        let s = |n: &[usize], k| shape(n, k, 19, 9).unwrap(); let size = |n: &[usize], k| { let x = s(n, k); (x.0, x.1) };
+        assert_eq!((0..SHAPES).map(|k| size(&[2, 1, 1, 1], k)).collect::<Vec<_>>(), [(3, 2), (2, 4), (4, 2), (5, 1), (1, 5)]); assert_eq!((size(&[2, 1], 0), size(&[4], 0), size(&[6], 0), size(&[3, 5], 0)), ((3, 1), (2, 2), (3, 2), (4, 2)));
+        for n in [vec![1], vec![2, 1], vec![30, 1, 4], vec![7; 6], vec![150], vec![1; 12]] { for k in 0..SHAPES { if let Some((w, h, v)) = shape(&n, k, 19, 9) { assert!(w <= 19 && h <= 9 && v.len() == n.iter().sum::<usize>() && v.iter().all(|p| p.0 < w && p.1 < h) && v.iter().collect::<HashSet<_>>().len() == v.len(), "{n:?} {k}"); } } }
+        // 가운데에 폴더가 모여 있어도 모양이 깨지지 않는다
+        for snap in [false, true] {
+            let g = ground(snap); let mut d: Vec<_> = (0..25).map(|i| Item { path: format!("C:\\없음\\옛{i}"), x: 1077 + (i % 5) * 150, y: 380 + (i / 5) * 188 }).collect(); d.extend(["새1.pdf", "새2.pdf", "새1.xlsx", "새1.hwpx", "새1.mp4"].iter().enumerate().map(|(k, n)| Item { path: format!("C:\\없음\\{n}"), x: 27 + k as i32 * 150, y: 4 })); let m = kinds(&d, "새");
+            for k in 0..SHAPES { let l = gather(&d, &Wish::kinds(&[]), &g, &m, &Places::from([(ALL.into(), (0.5, 0.5, k))])); apart(&l, d.len(), &g); assert!(still(&l, &d, &m)); let v: Vec<_> = l.items.iter().filter(|i| i.path.contains("새")).collect(); let span = |f: &dyn Fn(&&Item) -> i32, g: i32| (v.iter().map(|i| f(i)).max().unwrap() - v.iter().map(|i| f(i)).min().unwrap()) / g + 1; assert_eq!((span(&|i| i.x, 150) as usize, span(&|i| i.y, 188) as usize), size(&[2, 1, 1, 1], k), "{k} {v:?}"); }
+        }
     }
     #[test] fn files_go_to_the_empty_side() {
         let g = ground(true); let row = 1704 / 188; let mut d: Vec<_> = (0..30).map(|i| Item { path: format!("C:\\없음\\옛{i}"), x: 27 + (i / row) * 150, y: 4 + (i % row) * 188 }).collect(); let none = Places::new();
